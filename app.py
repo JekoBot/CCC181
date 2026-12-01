@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from datetime import timedelta, timezone
 from sqlalchemy import func, update
 
+import queries
 from models import Item, Ticket, TicketItem, db
 
 load_dotenv()
@@ -230,36 +231,32 @@ def ticket_status(ticket_id):
 @app.get("/staff")
 def staff_dashboard():
     item_id = request.args.get("service_id", type=int)
-    stmt = (db.select(Ticket)
-            .where(Ticket.status.in_(["waiting", "called"]))
-            .order_by(Ticket.joined_at, Ticket.id))
-    if item_id:
-        stmt = stmt.where(Ticket.items.any(TicketItem.item_id == item_id))
 
+    # One query for the whole queue. A ticket with two items comes back as two rows,
+    # so item 2 is added to the row that item 1 started.
     rows = []
-    for t in db.session.scalars(stmt).all():
-        first = t.items[0]
-        second = t.items[1] if len(t.items) > 1 else None
-        rows.append({
-            "number": t.id, "name": t.name, "section": t.section,
-            "item1": first.item.name, "size1": first.size,
-            "item2": second.item.name if second else "-",
-            "size2": second.size if second else "-",
-            "joined_at": t.joined_at,
-            "status": t.status,
-            "status_label": STATUS_LABELS[t.status],
-            "badge_class": STATUS_BADGES[t.status],
-        })
+    for r in queries.waiting_list(item_id):
+        if r["position"] == 1:
+            rows.append({
+                "number": r["id"], "name": r["name"], "section": r["section"],
+                "item1": r["item_name"], "size1": r["size"],
+                "item2": "-", "size2": "-",
+                "joined_at": r["joined_at"],
+                "status": r["status"],
+                "status_label": STATUS_LABELS[r["status"]],
+                "badge_class": STATUS_BADGES[r["status"]],
+            })
+        else:
+            rows[-1]["item2"] = r["item_name"]
+            rows[-1]["size2"] = r["size"]
 
     waiting_count = sum(1 for r in rows if r["status"] == "waiting")
     now_serving = [r for r in rows if r["status"] == "called"]
     items = all_items()
-    # ★ How many students are waiting for each item
-    counts = {i.id: db.session.scalar(
-                  db.select(func.count(Ticket.id))
-                  .where(Ticket.status == "waiting",
-                         Ticket.items.any(TicketItem.item_id == i.id)))
-              for i in items}
+    # ★ How many students are waiting for each item (0 if nobody)
+    counts = {i.id: 0 for i in items}
+    for r in queries.waiting_counts():
+        counts[r["item_id"]] = r["waiting"]
     return render_template("staff.html", rows=rows, services=items, selected=item_id,
                            waiting_count=waiting_count, now_serving=now_serving, counts=counts)
 
