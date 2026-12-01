@@ -15,7 +15,7 @@ pip install -r requirements.txt
 copy .env.example .env
 ```
 
-Open `.env` and replace `change-me` with your own password, in both lines. Then:
+Open `.env` and replace `change-me` with your own database password in the first two lines. For `SECRET_KEY`, paste a long random string, for example the output of `python -c "import secrets; print(secrets.token_hex(32))"`. Then:
 
 ```
 docker compose up -d

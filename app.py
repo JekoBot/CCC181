@@ -1,4 +1,4 @@
-"""CCC181 Week 2: a "Hello, Flask" starter app.
+"""UniformQ: a queue for claiming PE uniforms at the Langkit University Shop.
 
 Run it with:
     flask --app app run --debug
@@ -19,7 +19,7 @@ from models import Item, Ticket, TicketItem, db
 load_dotenv()
 
 app = Flask(__name__)
-app.secret_key = "dev-only-change-me"
+app.secret_key = os.environ["SECRET_KEY"]  # signs the session cookie; set it in .env
 app.config["SQLALCHEMY_DATABASE_URI"] = os.environ["DATABASE_URL"]
 app.config["SQLALCHEMY_ECHO"] = os.environ.get("SQLALCHEMY_ECHO") == "1"
 
