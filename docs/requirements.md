@@ -13,10 +13,10 @@ Never reuse or renumber an ID. A requirement that is dropped stays in the table,
 | ID | Requirement | Priority | Stores data? | Status |
 | --- | --- | --- | --- | --- |
 | FR-01 | A student can join the queue with their name, section, items and sizes. | Must | **Yes** | Built (Week 3) |
-| FR-02 | A student can see their queue number, status and how many people are ahead of them. | Must | **Yes** | Built (Week 3) |
+| FR-02 | A student can see their queue number, status and how many people are ahead of them. | Must | **Yes** | Built (Week 3), this week: position from a window function |
 | FR-03 | The app rejects incomplete or invalid forms with a clear message. | Must | **Yes** | Built (Week 3) |
-| FR-04 | A staff member can see the waiting list in queue order, with each student's name, section, items and sizes. | Must | **Yes** | Built (Week 3) |
-| FR-05 | A staff member can call the next student, mark them served, or mark them no-show. | Must | **Yes** | Built (Week 3) |
+| FR-04 | A staff member can see the waiting list in queue order, with each student's name, section, items and sizes. | Must | **Yes** | Built (Week 3), this week: one join query |
+| FR-05 | A staff member can call the next student, mark them served, or mark them no-show. | Must | **Yes** | Built (Week 3), this week: call next with a row lock |
 | FR-06 | A student's status updates without refreshing the page. | Must | No | Built (Week 3) |
 | FR-07 | A student can leave the queue. | Must | **Yes** | Built (Week 3) |
 | FR-08 | A staff member can switch an item off, so students can no longer choose it. | Should | **Yes** | Built |
@@ -24,13 +24,18 @@ Never reuse or renumber an ID. A requirement that is dropped stays in the table,
 | FR-10 ★ | A student who is already waiting or called is sent back to My place and cannot hold a second active ticket in the same browser. | Should | **Yes** | Built |
 | FR-11 ★ | A staff member can serve or mark no-show only a student who has been called, so the queue order cannot be skipped. | Must | **Yes** | Built (Week 3) |
 | FR-12 | A staff member can see how many students are waiting and when each one joined. | Should | **Yes** | Built |
-| FR-13 | A staff member can see how many students left before being served, per day. | Could | **Yes** | Later |
+| FR-13 | A staff member can see how many students left before being served, per day. | Could | **Yes** | This week |
 | FR-14 | A staff member can delete a mistaken ticket. | Should | **Yes** | Built |
 | FR-15 | Only staff can open the staff pages. | Should | **Yes** | Later (Week 11) |
 | FR-16 | My place tells the student when to head to the venue. | Should | No | Built |
+| FR-17 | A staff member can see a Reports page with daily counts for the last 7 days and today's tickets and average wait per item. | Should | **Yes** | This week |
+| FR-18 ★ | A staff member can see which items and sizes the waiting and called students need, so stock is ready before they reach the counter. | Should | **Yes** | This week |
+| FR-19 | The mobile app can join, read and update the queue through a JSON REST API under `/api/v1`. | Must | **Yes** | This week |
+| FR-20 ★ | A staff member can correct the size of an item on a ticket that is still waiting or called. | Should | **Yes** | This week |
+| FR-21 | The staff dashboard flags students who have waited longer than today's average wait. | Could | **Yes** | This week |
 
 
-★ marks requirements specific to this setting: the receipt reminder (FR-09), one active ticket per student (FR-10) and serving only called students (FR-11).
+★ marks requirements specific to this setting: the receipt reminder (FR-09), one active ticket per student (FR-10), serving only called students (FR-11), the sizes to prepare (FR-18) and correcting a size (FR-20).
 
 ## Non-functional requirements
 
@@ -43,6 +48,7 @@ Never reuse or renumber an ID. A requirement that is dropped stays in the table,
 | NFR-05 | No password or secret key is stored in the repository. | Security | Must |
 | NFR-06 | A student can join the queue in under 30 seconds. | Usability | Should |
 | NFR-07 | My place loads in under 2 seconds on slow mobile data. | Performance | Should |
+| NFR-08 | The waiting list query uses an index and stays fast with 200,000 tickets in the database. | Performance | Should |
 
 ## MVP
 
