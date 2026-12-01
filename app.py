@@ -241,6 +241,7 @@ def staff_dashboard():
                 "status": r["status"],
                 "status_label": STATUS_LABELS[r["status"]],
                 "badge_class": STATUS_BADGES[r["status"]],
+                "waiting_long": r["waiting_long"],
             })
         else:
             rows[-1]["item2"] = r["item_name"]
@@ -255,6 +256,14 @@ def staff_dashboard():
         counts[r["item_id"]] = r["waiting"]
     return render_template("staff.html", rows=rows, services=items, selected=item_id,
                            waiting_count=waiting_count, now_serving=now_serving, counts=counts)
+
+
+@app.get("/staff/reports")
+def reports():
+    return render_template("reports.html",
+                           daily=queries.daily_summary(),
+                           by_item=queries.today_by_item(),
+                           sizes=queries.sizes_to_prepare())
 
 
 @app.post("/staff/call-next")

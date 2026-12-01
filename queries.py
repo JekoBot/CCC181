@@ -3,9 +3,18 @@
 Each query uses text() with named parameters like :item_id instead of f-strings,
 so what the user types is sent as data and cannot change the SQL.
 """
+from datetime import datetime, timedelta, timezone
+
 from sqlalchemy import text
 
 from models import db
+
+PH_TIME = timezone(timedelta(hours=8))
+
+
+def start_of_today():
+    """Midnight today in Philippine time. Reports count tickets that joined after this."""
+    return datetime.now(PH_TIME).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
 # Join of three tables: tickets, ticket_items and items.
@@ -13,7 +22,14 @@ from models import db
 # CAST tells PostgreSQL that :item_id is a number even when it is empty (None).
 WAITING_LIST_SQL = text("""
     SELECT t.id, t.name, t.section, t.status, t.joined_at,
-           ti.position, ti.size, i.name AS item_name
+           ti.position, ti.size, i.name AS item_name,
+           -- Subquery: is this student waiting longer than today's average wait?
+           -- If nobody has been called today the average is NULL, so this is not true.
+           (t.status = 'waiting'
+            AND now() - t.joined_at > (SELECT avg(called_at - joined_at)
+                                       FROM tickets
+                                       WHERE called_at IS NOT NULL
+                                         AND joined_at >= :today_start)) AS waiting_long
     FROM tickets t
     JOIN ticket_items ti ON ti.ticket_id = t.id
     JOIN items i ON i.id = ti.item_id
@@ -26,7 +42,8 @@ WAITING_LIST_SQL = text("""
 
 def waiting_list(item_id=None):
     """Waiting and called tickets in queue order, one row per item."""
-    return db.session.execute(WAITING_LIST_SQL, {"item_id": item_id}).mappings().all()
+    params = {"item_id": item_id, "today_start": start_of_today()}
+    return db.session.execute(WAITING_LIST_SQL, params).mappings().all()
 
 
 # How many waiting students ordered each item, in one query instead of one per item.
@@ -68,3 +85,68 @@ def queue_position(ticket_id):
     if row is None:
         return None, None
     return row["position"], row["in_line"]
+
+
+# Report: one row per day for the last 7 days (Philippine dates).
+# FILTER counts only the rows that match, so one pass gives all four counts.
+# The CTE does the counting first, then the outer query works out the percent.
+# 100.0 (not 100) avoids integer division, and NULLIF avoids dividing by zero.
+DAILY_SUMMARY_SQL = text("""
+    WITH daily AS (
+        SELECT (joined_at AT TIME ZONE 'Asia/Manila')::date AS day,
+               count(*) AS joined,
+               count(*) FILTER (WHERE status = 'served') AS served,
+               count(*) FILTER (WHERE status = 'no-show') AS no_show,
+               count(*) FILTER (WHERE status = 'left') AS left_queue
+        FROM tickets
+        WHERE joined_at >= :since
+        GROUP BY day
+    )
+    SELECT day, joined, served, no_show, left_queue,
+           round(100.0 * served / NULLIF(joined, 0), 1) AS served_percent
+    FROM daily
+    ORDER BY day DESC
+""")
+
+
+def daily_summary():
+    since = start_of_today() - timedelta(days=6)  # today and the 6 days before it
+    return db.session.execute(DAILY_SUMMARY_SQL, {"since": since}).mappings().all()
+
+
+# Report: today's tickets for every item, including items with no tickets today.
+# LEFT JOIN starts from items, so every item gets a row.
+# The "today" condition is in ON, not WHERE: in WHERE it would remove the items
+# that have no tickets today. count(t.id) counts only real tickets, so those items get 0.
+TODAY_BY_ITEM_SQL = text("""
+    SELECT i.name,
+           count(t.id) AS tickets,
+           round(extract(epoch FROM avg(t.called_at - t.joined_at)) / 60, 1) AS avg_wait_minutes
+    FROM items i
+    LEFT JOIN ticket_items ti ON ti.item_id = i.id
+    LEFT JOIN tickets t ON t.id = ti.ticket_id AND t.joined_at >= :today_start
+    GROUP BY i.id, i.name
+    ORDER BY i.name
+""")
+
+
+def today_by_item():
+    return db.session.execute(TODAY_BY_ITEM_SQL, {"today_start": start_of_today()}).mappings().all()
+
+
+# Rey's report: which items and sizes the waiting and called students need,
+# so he can get the stock ready before they reach the counter.
+# array_position sorts sizes as XS, S, M, L, XL, 2XL instead of alphabetically.
+SIZES_TO_PREPARE_SQL = text("""
+    SELECT i.name AS item_name, ti.size, count(*) AS students
+    FROM tickets t
+    JOIN ticket_items ti ON ti.ticket_id = t.id
+    JOIN items i ON i.id = ti.item_id
+    WHERE t.status IN ('waiting', 'called')
+    GROUP BY i.name, ti.size
+    ORDER BY i.name, array_position(ARRAY['XS', 'S', 'M', 'L', 'XL', '2XL'], ti.size::text)
+""")
+
+
+def sizes_to_prepare():
+    return db.session.execute(SIZES_TO_PREPARE_SQL).mappings().all()
