@@ -65,7 +65,14 @@
 
       badge.textContent = data.status_label;
       badge.className = "badge fs-6 " + data.badge_class;
-      positionText.textContent = data.position_text;
+      if (data.status === "waiting") {
+        // position and in_line come from the window function on the server
+        positionText.textContent = data.position === 1
+          ? "You're next!"
+          : `You are number ${data.position} of ${data.in_line}`;
+      } else {
+        positionText.textContent = data.position_text;
+      }
       venueAlert.hidden = !data.go_to_venue;
       receiptNote.hidden = !data.active;
       leaveForm.hidden = !data.active;

@@ -83,26 +83,21 @@ def active_ticket():
                                 Ticket.status.in_(["waiting", "called"])))
 
 
-def people_ahead(t):
-    """Waiting tickets with a smaller id. The id is unique and always in join order."""
-    stmt = (db.select(func.count()).select_from(Ticket)
-            .where(Ticket.status == "waiting", Ticket.id < t.id))
-    return db.session.scalar(stmt)
-
-
-
 GO_TO_VENUE_AHEAD = 5  # tell students to head to the venue when fewer than this many are ahead
 
 
-def should_go_to_venue(t, ahead):
-    return t.status in ("waiting", "called") and ahead < GO_TO_VENUE_AHEAD
+def should_go_to_venue(t, position):
+    if t.status == "called":
+        return True
+    ahead = position - 1 if position else 0
+    return t.status == "waiting" and ahead < GO_TO_VENUE_AHEAD
 
 
-def position_text(t, ahead):
+def position_text(t, position, in_line):
     if t.status == "waiting":
-        if ahead == 0:
+        if position == 1:
             return "You're next!"
-        return "1 person ahead of you" if ahead == 1 else f"{ahead} people ahead of you"
+        return f"You are number {position} of {in_line}"
     if t.status == "called":
         return "It's your turn. Please come to the counter now."
     if t.status == "served":
@@ -191,13 +186,13 @@ def join():
 @app.get("/queue/<int:ticket_id>")
 def ticket(ticket_id):
     t = db.get_or_404(Ticket, ticket_id)
-    ahead = people_ahead(t)
+    position, in_line = queries.queue_position(t.id)
     items = [{"name": ti.item.name, "size": ti.size} for ti in t.items]
     return render_template("ticket.html", ticket=t, items=items,
                            status_label=STATUS_LABELS[t.status],
                            badge_class=STATUS_BADGES[t.status],
-                           position_text=position_text(t, ahead),
-                           go_to_venue=should_go_to_venue(t, ahead))
+                           position_text=position_text(t, position, in_line),
+                           go_to_venue=should_go_to_venue(t, position))
                            
 
 
@@ -216,14 +211,15 @@ def leave_queue(ticket_id):
 @app.get("/queue/<int:ticket_id>/status.json")
 def ticket_status(ticket_id):
     t = db.get_or_404(Ticket, ticket_id)
-    ahead = people_ahead(t)
+    position, in_line = queries.queue_position(t.id)
     return {
         "status": t.status,
         "status_label": STATUS_LABELS[t.status],
         "badge_class": STATUS_BADGES[t.status],
-        "position_text": position_text(t, ahead),
-        "ahead": ahead,
-        "go_to_venue": should_go_to_venue(t, ahead),
+        "position_text": position_text(t, position, in_line),
+        "position": position,  # None when the ticket is not waiting
+        "in_line": in_line,
+        "go_to_venue": should_go_to_venue(t, position),
         "active": t.status in ("waiting", "called"),
     }
 

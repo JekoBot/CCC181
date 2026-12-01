@@ -41,3 +41,30 @@ WAITING_COUNTS_SQL = text("""
 
 def waiting_counts():
     return db.session.execute(WAITING_COUNTS_SQL).mappings().all()
+
+
+# Position in line for one ticket, using window functions.
+# The CTE numbers every waiting ticket in join order (ROW_NUMBER) and counts
+# how many are waiting (COUNT ... OVER ()), then we pick out this ticket's row.
+# id breaks the tie if two students joined at the same moment.
+# Everyone is in one line, because the shop has one counter for all items.
+QUEUE_POSITION_SQL = text("""
+    WITH line AS (
+        SELECT id,
+               ROW_NUMBER() OVER (ORDER BY joined_at, id) AS position,
+               COUNT(*) OVER () AS in_line
+        FROM tickets
+        WHERE status = 'waiting'
+    )
+    SELECT position, in_line
+    FROM line
+    WHERE id = :ticket_id
+""")
+
+
+def queue_position(ticket_id):
+    """Returns (position, in_line), or (None, None) if the ticket is not waiting."""
+    row = db.session.execute(QUEUE_POSITION_SQL, {"ticket_id": ticket_id}).mappings().first()
+    if row is None:
+        return None, None
+    return row["position"], row["in_line"]
