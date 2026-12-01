@@ -1,5 +1,3 @@
-# Requirements
-
 # UniformQ requirements
 
 **Setting:** Claiming PE uniforms at the MSU-IIT Langkit University Shop on claiming days
@@ -29,7 +27,7 @@ Never reuse or renumber an ID. A requirement that is dropped stays in the table,
 | FR-13 | A staff member can see how many students left before being served, per day. | Could | **Yes** | Later |
 | FR-14 | A staff member can delete a mistaken ticket. | Should | **Yes** | Built |
 | FR-15 | Only staff can open the staff pages. | Should | **Yes** | Later (Week 11) |
-| FR-16 | The app will tell when to go to the venue | Should | No | Built Built |
+| FR-16 | My place tells the student when to head to the venue. | Should | No | Built |
 
 
 ★ marks requirements specific to this setting: the receipt reminder (FR-09), one active ticket per student (FR-10) and serving only called students (FR-11).
