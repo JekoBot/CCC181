@@ -5,9 +5,9 @@ so what the user types is sent as data and cannot change the SQL.
 """
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import text
+from sqlalchemy import func, text
 
-from models import db
+from models import Ticket, TicketItem, db
 
 PH_TIME = timezone(timedelta(hours=8))
 
@@ -150,3 +150,26 @@ SIZES_TO_PREPARE_SQL = text("""
 
 def sizes_to_prepare():
     return db.session.execute(SIZES_TO_PREPARE_SQL).mappings().all()
+
+
+def call_next(item_id=None):
+    """Call the next waiting student, safely even if two staff press Call next at once.
+
+    FOR UPDATE locks the ticket row until we commit, so nobody else can call it.
+    SKIP LOCKED makes a second staff member skip a row that is already locked and
+    take the next student instead of waiting or calling the same one.
+    Returns the called ticket, or None if no one is waiting.
+    """
+    stmt = (db.select(Ticket).where(Ticket.status == "waiting")
+            .order_by(Ticket.joined_at, Ticket.id).limit(1)
+            .with_for_update(skip_locked=True))
+    if item_id:
+        stmt = stmt.where(Ticket.items.any(TicketItem.item_id == item_id))
+    ticket = db.session.scalar(stmt)
+    if ticket is None:
+        db.session.rollback()  # ends the transaction
+        return None
+    ticket.status = "called"
+    ticket.called_at = func.now()
+    db.session.commit()  # saves the change and releases the lock right away
+    return ticket

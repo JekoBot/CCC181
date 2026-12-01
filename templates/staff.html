@@ -36,6 +36,21 @@
         </span>
       </button>
     </form>
+
+    {% if not selected %}
+    <!-- One button per item, for when a table only hands out one item -->
+    <div class="d-flex flex-wrap gap-2 mt-2">
+      {% for s in services if s.active %}
+      <form method="post" action="{{ url_for('call_next') }}">
+        <input type="hidden" name="service_id" value="{{ s.id }}">
+        <button type="submit" class="btn btn-outline-primary"
+                {% if counts[s.id] == 0 %}disabled{% endif %}>
+          Call next for {{ s.name }} ({{ counts[s.id] }})
+        </button>
+      </form>
+      {% endfor %}
+    </div>
+    {% endif %}
   </div>
 </div>
 

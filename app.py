@@ -268,18 +268,12 @@ def reports():
 
 @app.post("/staff/call-next")
 def call_next():
-    item_id = request.form.get("service_id", type=int)
-    stmt = (db.select(Ticket).where(Ticket.status == "waiting")
-            .order_by(Ticket.joined_at, Ticket.id).limit(1))
-    if item_id:
-        stmt = stmt.where(Ticket.items.any(TicketItem.item_id == item_id))
-    nxt = db.session.scalar(stmt)
+    item_id = request.form.get("service_id", type=int)  # empty means any item
+    nxt = queries.call_next(item_id)  # locks the row, so two staff never call the same student
     if nxt is None:
         flash("No one is waiting.", "warning")
-    elif change_status(nxt.id, ("waiting",), "called"):
-        flash(f"Queue number #{nxt.id} ({nxt.name}) called.", "info")
     else:
-        flash("That ticket just changed. Please try again.", "warning")
+        flash(f"Queue number #{nxt.id} ({nxt.name}) called.", "info")
     return redirect(url_for("staff_dashboard", service_id=item_id))
 
 
