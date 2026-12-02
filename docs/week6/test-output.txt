@@ -1,0 +1,98 @@
+UniformQ API - Postman Collection Runner results
+Collection: uniformq.postman_collection.json (25 requests)
+Run: December 3, 2026, 07:34:43 AM, Collection Runner, no environment
+Database: freshly reset and seeded (docker compose down -v, up -d, flask db upgrade, flask seed)
+
+Iterations   1
+Duration     3s 66ms
+All tests    55
+Passed       55
+Failed       0
+Errors       0
+Avg. response time  29 ms
+
+Requests, in run order (expected status in brackets). Every request passed
+its status code test and its body tests:
+
+GET    1. List items (200)
+         PASS  Status is 200
+         PASS  Has PE shirt and PE pants
+PUT    2. Wrong method on items (405)
+         PASS  Status is 405
+         PASS  Error has title and status
+POST   3. Create ticket, body is not JSON (400)
+         PASS  Status is 400
+         PASS  Error has title and status
+POST   4. Create ticket, invalid fields (422)
+         PASS  Status is 422
+         PASS  Error has title and status
+         PASS  Says which fields are wrong
+POST   5. Create ticket (201)
+         PASS  Status is 201
+         PASS  Location header points to the new ticket
+         PASS  New ticket is waiting with two items
+POST   6. Create again from the same device (409)
+         PASS  Status is 409
+         PASS  Error has title and status
+GET    7. List waiting tickets (200)
+         PASS  Status is 200
+         PASS  Has data, total, limit and offset
+         PASS  Our ticket is in the list
+GET    8. List tickets, unknown status (400)
+         PASS  Status is 400
+         PASS  Error has title and status
+         PASS  Says status and limit are wrong
+GET    9. Get one ticket (200)
+         PASS  Status is 200
+         PASS  Same ticket, with position in line
+         PASS  Does not show session_id
+GET    10. Get a missing ticket (404)
+         PASS  Status is 404
+         PASS  Error has title and status
+GET    11. List the ticket's items (200)
+         PASS  Status is 200
+         PASS  Two item lines
+PATCH  12. Correct a size (200)
+         PASS  Status is 200
+         PASS  Size is now XL
+PATCH  13. Correct a size, invalid size (422)
+         PASS  Status is 422
+         PASS  Error has title and status
+         PASS  Says size is wrong
+PATCH  14. Serve a ticket that was not called (409)
+         PASS  Status is 409
+         PASS  Error has title and status
+PATCH  15. Change to an unknown status (422)
+         PASS  Status is 422
+         PASS  Error has title and status
+POST   16. Call next for PE shirt (200)
+         PASS  Status is 200
+         PASS  Our ticket was called
+POST   17. Call next when no one is waiting (409)
+         PASS  Status is 409
+         PASS  Error has title and status
+PATCH  18. Serve the called ticket (200)
+         PASS  Status is 200
+         PASS  Status is served
+PATCH  19. Correct a size on a served ticket (409)
+         PASS  Status is 409
+         PASS  Error has title and status
+DELETE 20. Delete the ticket (204)
+         PASS  Status is 204
+DELETE 21. Delete it again (404)
+         PASS  Status is 404
+         PASS  Error has title and status
+GET    22. Get the deleted ticket (404)
+         PASS  Status is 404
+         PASS  Error has title and status
+PATCH  23. Change a missing ticket (404)
+         PASS  Status is 404
+         PASS  Error has title and status
+POST   24. Call next for a missing item (404)
+         PASS  Status is 404
+         PASS  Error has title and status
+GET    25. List items of a missing ticket (404)
+         PASS  Status is 404
+         PASS  Error has title and status
+
+Screenshot: screenshots/collection_runner.png

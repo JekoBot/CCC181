@@ -34,6 +34,8 @@ On macOS or Linux, activate with `source .venv/bin/activate` and copy the file w
 - `/queue/<number>`: My place, which refreshes itself every 10 seconds
 - `/staff`: staff dashboard
 - `/staff/items`: manage items
+- `/staff/reports`: reports
+- `/api/v1/...`: JSON REST API for the mobile app, see [API documentation](docs/api.md)
 
 ## Notes
 
@@ -46,3 +48,4 @@ On macOS or Linux, activate with `source .venv/bin/activate` and copy the file w
 - [Requirements](docs/requirements.md)
 - Week 3: [personas](docs/week3/personas.md), [accessibility check](docs/week3/accessibility.md), [report](docs/week3/report.md)
 - Week 4: [schema and ERD](docs/week4/schema.md), [validation](docs/week4/validation.md), [persistence](docs/week4/persistence.md), [report](docs/week4/report.md)
+- Week 6: [API documentation](docs/api.md), [plan](docs/week6/plan.md), [queries](docs/week6/queries.md), [concurrency](docs/week6/concurrency.md), [performance](docs/week6/performance.md)
