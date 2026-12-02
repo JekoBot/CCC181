@@ -15,6 +15,7 @@ from datetime import timedelta, timezone
 from sqlalchemy import func, text, update
 
 import queries
+from api import api
 from models import Item, Ticket, TicketItem, db
 
 load_dotenv()
@@ -26,6 +27,7 @@ app.config["SQLALCHEMY_ECHO"] = os.environ.get("SQLALCHEMY_ECHO") == "1"
 
 db.init_app(app)
 migrate = Migrate(app, db)
+app.register_blueprint(api)  # the JSON API under /api/v1 (api.py)
 
 PH_TIME = timezone(timedelta(hours=8)) 
 
