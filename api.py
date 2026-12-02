@@ -3,17 +3,31 @@
 The Flutter app will use these endpoints. They return JSON only, never HTML,
 and every error has the same shape: {"title": ..., "status": ..., "errors": {...}}
 """
-from flask import Blueprint, current_app, request
+import secrets
+
+from flask import Blueprint, abort, current_app, request, url_for
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from werkzeug.exceptions import HTTPException
 
 import queries
 from models import Item, Ticket, TicketItem, db
+from validation import SIZES, validate_ticket
 
 api = Blueprint("api", __name__, url_prefix="/api/v1")
 
 STATUSES = ["waiting", "called", "served", "no-show", "left"]
+
+# Which status changes are allowed. Served, no-show and left are final.
+# called -> waiting lets staff put a student back if they called the wrong one.
+TRANSITIONS = {
+    "waiting": ["called", "left"],
+    "called": ["served", "no-show", "waiting"],
+    "served": [],
+    "no-show": [],
+    "left": [],
+}
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 100
 
@@ -65,6 +79,12 @@ def iso(value):
     return value.isoformat() if value else None
 
 
+def item_line_json(ti):
+    """One item on a ticket, with its size."""
+    return {"position": ti.position, "item_id": ti.item_id,
+            "item_name": ti.item.name, "size": ti.size}
+
+
 def ticket_json(t, position=None, in_line=None):
     return {
         "id": t.id,  # the queue number
@@ -73,8 +93,7 @@ def ticket_json(t, position=None, in_line=None):
         "status": t.status,
         "joined_at": iso(t.joined_at),
         "called_at": iso(t.called_at),
-        "items": [{"position": ti.position, "item_id": ti.item_id,
-                   "item_name": ti.item.name, "size": ti.size} for ti in t.items],
+        "items": [item_line_json(ti) for ti in t.items],
         "position": position,  # only for a single waiting ticket
         "in_line": in_line,
     }
@@ -140,3 +159,140 @@ def get_ticket(ticket_id):
     t = db.get_or_404(Ticket, ticket_id)  # a missing ticket becomes a JSON 404 above
     position, in_line = queries.queue_position(t.id)
     return ticket_json(t, position, in_line)
+
+
+# ---------- Write endpoints ----------
+
+def read_json():
+    """The request body as a dict, or None if it is missing or not a JSON object."""
+    data = request.get_json(silent=True)  # silent: return None instead of raising
+    if not isinstance(data, dict):
+        return None
+    return data
+
+
+def text_field(data, name):
+    value = data.get(name)
+    return value.strip() if isinstance(value, str) else ""
+
+
+def int_field(data, name):
+    value = data.get(name)
+    # bool is a kind of int in Python, so true/false are refused separately
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+@api.post("/tickets")
+def create_ticket():
+    data = read_json()
+    if data is None:
+        return error_response(400, "Request body must be a JSON object")
+
+    name = text_field(data, "name")
+    section = text_field(data, "section")
+    item1 = int_field(data, "item1")
+    size1 = text_field(data, "size1")
+    item2 = int_field(data, "item2")
+    size2 = text_field(data, "size2")
+    device_id = text_field(data, "device_id")
+    valid_items = {i.id for i in db.session.scalars(db.select(Item).filter_by(active=True))}
+
+    errors = validate_ticket(name, section, item1, size1, item2, size2, valid_items)
+    if len(device_id) > 64:
+        errors["device_id"] = "Must be up to 64 characters."
+    if errors:
+        return error_response(422, "Invalid ticket", errors)
+
+    # The phone sends its own device_id, so the Week 4 unique index allows one
+    # active ticket per phone, the same way the session cookie does for a browser.
+    session_id = device_id or "api-" + secrets.token_urlsafe(16)
+    ticket = Ticket(name=name, section=section, session_id=session_id)
+    ticket.items.append(TicketItem(item_id=item1, size=size1, position=1))
+    if item2 is not None:
+        ticket.items.append(TicketItem(item_id=item2, size=size2, position=2))
+    db.session.add(ticket)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return error_response(409, "This device already has an active ticket")
+
+    position, in_line = queries.queue_position(ticket.id)
+    location = url_for("api.get_ticket", ticket_id=ticket.id)
+    return ticket_json(ticket, position, in_line), 201, {"Location": location}
+
+
+@api.patch("/tickets/<int:ticket_id>")
+def update_ticket(ticket_id):
+    data = read_json()
+    if data is None:
+        return error_response(400, "Request body must be a JSON object")
+    t = db.get_or_404(Ticket, ticket_id)
+
+    new_status = data.get("status")
+    if new_status not in STATUSES:
+        return error_response(422, "Invalid status",
+                              {"status": "Must be one of: " + ", ".join(STATUSES) + "."})
+
+    old_status = t.status
+    if new_status not in TRANSITIONS[old_status]:
+        return error_response(409, f"Cannot change a {old_status} ticket to {new_status}")
+
+    # Only changes the row if it still has old_status, in case someone else changed it first
+    if not queries.change_status(t.id, (old_status,), new_status):
+        return error_response(409, "This ticket was just changed by someone else")
+
+    position, in_line = queries.queue_position(t.id)
+    return ticket_json(t, position, in_line)  # t reloads its new values after the commit
+
+
+@api.delete("/tickets/<int:ticket_id>")
+def delete_ticket(ticket_id):
+    t = db.get_or_404(Ticket, ticket_id)
+    db.session.delete(t)  # its item lines go too (ON DELETE CASCADE)
+    db.session.commit()
+    return "", 204  # 204 No Content: done, nothing to send back
+
+
+@api.post("/items/<int:item_id>/call-next")
+def call_next_for_item(item_id):
+    item = db.get_or_404(Item, item_id)
+    t = queries.call_next(item.id)  # the same locked call next as the dashboard
+    if t is None:
+        return error_response(409, f"No one is waiting for {item.name}")
+    return ticket_json(t)
+
+
+# ---------- UniformQ's own resource: the item lines on a ticket ----------
+# Staff can fix a size at the counter if the student picked the wrong one.
+
+@api.get("/tickets/<int:ticket_id>/items")
+def list_ticket_items(ticket_id):
+    t = db.get_or_404(Ticket, ticket_id)
+    return {"data": [item_line_json(ti) for ti in t.items]}
+
+
+@api.patch("/tickets/<int:ticket_id>/items/<int:position>")
+def update_ticket_item(ticket_id, position):
+    data = read_json()
+    if data is None:
+        return error_response(400, "Request body must be a JSON object")
+    t = db.get_or_404(Ticket, ticket_id)
+
+    line = None
+    for ti in t.items:
+        if ti.position == position:
+            line = ti
+    if line is None:
+        abort(404)  # this ticket has no item at that position
+
+    size = data.get("size")
+    if size not in SIZES:
+        return error_response(422, "Invalid size",
+                              {"size": "Must be one of: " + ", ".join(SIZES) + "."})
+    if t.status not in ("waiting", "called"):
+        return error_response(409, f"Cannot change the size on a {t.status} ticket")
+
+    line.size = size
+    db.session.commit()
+    return item_line_json(line)

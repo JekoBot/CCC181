@@ -12,11 +12,13 @@ from flask import Flask, abort, flash, redirect, render_template, request, sessi
 from flask_migrate import Migrate
 from sqlalchemy.exc import IntegrityError
 from datetime import timedelta, timezone
-from sqlalchemy import func, text, update
+from sqlalchemy import func, text
 
 import queries
 from api import api
 from models import Item, Ticket, TicketItem, db
+from queries import change_status  # moved to queries.py so the API can use it too
+from validation import SIZES, validate_ticket
 
 load_dotenv()
 
@@ -109,8 +111,6 @@ def seed_bulk():
     print("Done. Reset with: docker compose down -v")
 
 
-SIZES = ["XS", "S", "M", "L", "XL", "2XL"]
-
 STATUS_LABELS = {"waiting": "Waiting", "called": "Called", "served": "Served",
                  "no-show": "No-show", "left": "Left the queue"}
 STATUS_BADGES = {"waiting": "text-bg-warning", "called": "text-bg-success",
@@ -124,17 +124,6 @@ def active_items():
 
 def all_items():
     return db.session.scalars(db.select(Item).order_by(Item.name)).all()
-
-
-def change_status(ticket_id, expected, new_status):
-    """Update a ticket only if it still has an expected status. True if it changed."""
-    values = {"status": new_status}
-    if new_status == "called":
-        values["called_at"] = func.now()
-    result = db.session.execute(
-        update(Ticket).where(Ticket.id == ticket_id, Ticket.status.in_(expected)).values(**values))
-    db.session.commit()
-    return result.rowcount == 1
 
 
 def active_ticket():
@@ -199,25 +188,8 @@ def join():
     size2 = form.get("size2", "")
     valid_items = {i.id for i in active_items()}
 
-    errors = {}
-    if not name or len(name) > 80:
-        errors["name"] = "Enter your name (up to 80 characters)."
-    if not section or len(section) > 30:
-        errors["section"] = "Enter your class section (up to 30 characters)."
-    if item1 not in valid_items:
-        errors["item1"] = "Choose an item."
-    if size1 not in SIZES:
-        errors["size1"] = "Choose a size."
-
-    # Item 2 is optional, but if either field is filled in, both must be valid.
-    if item2 is not None or size2:
-        if item2 not in valid_items:
-            errors["item2"] = "Choose an item, or clear the size."
-        elif item2 == item1:
-            errors["item2"] = "Choose a different item from Item 1."
-        if size2 not in SIZES:
-            errors["size2"] = "Choose a size."
-
+    # The same rules as the API, in validation.py
+    errors = validate_ticket(name, section, item1, size1, item2, size2, valid_items)
     if errors:
         flash("Please fix the highlighted fields.", "danger")
         return render_template("join.html", services=active_items(), sizes=SIZES,

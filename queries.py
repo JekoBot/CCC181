@@ -5,11 +5,26 @@ so what the user types is sent as data and cannot change the SQL.
 """
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, text
+from sqlalchemy import func, text, update
 
 from models import Ticket, TicketItem, db
 
 PH_TIME = timezone(timedelta(hours=8))
+
+
+def change_status(ticket_id, expected, new_status):
+    """Update a ticket only if it still has an expected status. True if it changed.
+
+    The WHERE on status means two people changing the same ticket at once cannot
+    both win: the second UPDATE finds the status already changed and updates 0 rows.
+    """
+    values = {"status": new_status}
+    if new_status == "called":
+        values["called_at"] = func.now()
+    result = db.session.execute(
+        update(Ticket).where(Ticket.id == ticket_id, Ticket.status.in_(expected)).values(**values))
+    db.session.commit()
+    return result.rowcount == 1
 
 
 def start_of_today():
