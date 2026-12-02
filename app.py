@@ -12,7 +12,7 @@ from flask import Flask, abort, flash, redirect, render_template, request, sessi
 from flask_migrate import Migrate
 from sqlalchemy.exc import IntegrityError
 from datetime import timedelta, timezone
-from sqlalchemy import func, update
+from sqlalchemy import func, text, update
 
 import queries
 from models import Item, Ticket, TicketItem, db
@@ -43,6 +43,68 @@ def seed():
             db.session.add(Item(name=name))
     db.session.commit()
     print("Items are ready.")
+
+
+# Week 6: lots of fake tickets to measure the indexes with EXPLAIN ANALYZE.
+# 200,000 tickets over the last 90 days. Almost all are finished (served, no-show
+# or left). The newest 300 are still waiting, like a real claiming day.
+# Every ticket gets item 1, and every third ticket also gets item 2.
+BULK_TICKETS_SQL = text("""
+    INSERT INTO tickets (name, section, status, joined_at, session_id, called_at)
+    SELECT 'Test student ' || g,
+           'BSCS ' || (1 + g % 4) || chr(65 + g % 3),
+           status,
+           joined_at,
+           'bulk-' || g,
+           CASE WHEN status IN ('served', 'no-show')
+                THEN joined_at + (g % 40) * interval '1 minute' END
+    FROM (
+        SELECT g,
+               now() - interval '90 days' + g * (interval '90 days' / 200000) AS joined_at,
+               CASE WHEN g > 199700 THEN 'waiting'
+                    WHEN g % 10 = 0 THEN 'left'
+                    WHEN g % 15 = 0 THEN 'no-show'
+                    ELSE 'served' END AS status
+        FROM generate_series(1, 200000) AS g
+    ) AS fake
+""")
+
+BULK_ITEMS_SQL = text("""
+    INSERT INTO ticket_items (ticket_id, item_id, size, position)
+    SELECT t.id,
+           CASE WHEN t.id % 2 = 0 THEN :first_item ELSE :second_item END,
+           (ARRAY['XS', 'S', 'M', 'L', 'XL', '2XL'])[1 + t.id % 6],
+           1
+    FROM tickets t
+    WHERE t.session_id LIKE 'bulk-%'
+    UNION ALL
+    SELECT t.id,
+           CASE WHEN t.id % 2 = 0 THEN :second_item ELSE :first_item END,
+           (ARRAY['XS', 'S', 'M', 'L', 'XL', '2XL'])[1 + (t.id + 2) % 6],
+           2
+    FROM tickets t
+    WHERE t.session_id LIKE 'bulk-%' AND t.id % 3 = 0
+""")
+
+
+@app.cli.command("seed-bulk")
+def seed_bulk():
+    """Add 200,000 fake tickets for testing indexes. Development database only."""
+    if "localhost" not in os.environ["DATABASE_URL"]:
+        print("Stopped: this only runs on the local development database.")
+        return
+    # The first two items from seed (PE shirt and PE pants), so other items stay unused
+    items = db.session.scalars(db.select(Item).order_by(Item.id).limit(2)).all()
+    if len(items) < 2:
+        print("Stopped: run flask --app app seed first, so there are at least two items.")
+        return
+    print("Adding 200,000 tickets. This takes a little while...")
+    db.session.execute(BULK_TICKETS_SQL)
+    db.session.execute(BULK_ITEMS_SQL, {"first_item": items[0].id, "second_item": items[1].id})
+    db.session.commit()
+    db.session.execute(text("ANALYZE"))  # update the statistics the planner uses
+    db.session.commit()
+    print("Done. Reset with: docker compose down -v")
 
 
 SIZES = ["XS", "S", "M", "L", "XL", "2XL"]
