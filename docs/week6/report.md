@@ -8,7 +8,7 @@
 - **Student ID:** 2024-0322
 - **Section:** BSC3
 - **Date:** December 6, 2026
-- **Pull request:** FILL IN (link to the merged PR)
+- **Pull request:** [#3 Week 6: queries, reports and REST API for UniformQ](https://github.com/JekoBot/CCC181/pull/3)
 
 ## Plan
 
