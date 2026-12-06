@@ -41,9 +41,12 @@ class Ticket(db.Model):
         # One active ticket per browser session
         Index("one_active_ticket_per_session", "session_id", unique=True,
               postgresql_where=text("status IN ('waiting', 'called')")),
-        # "Call next" and the waiting list read only waiting tickets, oldest first
-        Index("ix_tickets_waiting", "joined_at",
+        # "Call next" and the position in line read only waiting tickets, in
+        # joined_at, id order. Week 6: id added so the index matches that order.
+        Index("ix_tickets_waiting", "joined_at", "id",
               postgresql_where=text("status = 'waiting'")),
+        # Week 6: the reports look up tickets by the time they joined
+        Index("ix_tickets_joined_at", "joined_at"),
     )
 
 
@@ -64,4 +67,7 @@ class TicketItem(db.Model):
         CheckConstraint("position IN (1, 2)", name="ck_ticket_items_position"),
         UniqueConstraint("ticket_id", "position", name="uq_ticket_items_ticket_position"),
         UniqueConstraint("ticket_id", "item_id", name="uq_ticket_items_ticket_item"),
+        # Week 6: PostgreSQL does not index foreign keys by itself. The two unique
+        # constraints above start with ticket_id, so nothing covered item_id yet.
+        Index("ix_ticket_items_item_id", "item_id"),
     )

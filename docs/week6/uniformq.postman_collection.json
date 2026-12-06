@@ -1,0 +1,1103 @@
+{
+  "info": {
+    "name": "UniformQ API",
+    "description": "Tests for the UniformQ REST API (/api/v1). Run with the Collection Runner, in order, on a freshly reset and seeded database (docker compose down -v, up -d, flask db upgrade, flask seed).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. List items (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+              "const items = pm.response.json().data;",
+              "pm.test(\"Has PE shirt and PE pants\", () => {",
+              "    pm.expect(items.map(i => i.name)).to.include.members([\"PE shirt\", \"PE pants\"]);",
+              "});",
+              "// Save the item ids for the next requests",
+              "pm.collectionVariables.set(\"shirt_id\", items.find(i => i.name === \"PE shirt\").id);",
+              "pm.collectionVariables.set(\"pants_id\", items.find(i => i.name === \"PE pants\").id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/items",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "items"
+          ]
+        }
+      }
+    },
+    {
+      "name": "2. Wrong method on items (405)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 405\", () => pm.response.to.have.status(405));",
+              "pm.test(\"Error has title and status\", () => {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.title).to.be.a(\"string\");",
+              "    pm.expect(body.status).to.eql(pm.response.code);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/items",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "items"
+          ]
+        }
+      }
+    },
+    {
+      "name": "3. Create ticket, body is not JSON (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+              "pm.test(\"Error has title and status\", () => {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.title).to.be.a(\"string\");",
+              "    pm.expect(body.status).to.eql(pm.response.code);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "this is not json",
+          "options": {
+            "raw": {
+              "language": "text"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "4. Create ticket, invalid fields (422)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 422\", () => pm.response.to.have.status(422));",
+              "pm.test(\"Error has title and status\", () => {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.title).to.be.a(\"string\");",
+              "    pm.expect(body.status).to.eql(pm.response.code);",
+              "});",
+              "pm.test(\"Says which fields are wrong\", () => {",
+              "    const errors = pm.response.json().errors;",
+              "    pm.expect(errors).to.have.property(\"name\");",
+              "    pm.expect(errors).to.have.property(\"size1\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"\",\n  \"section\": \"BSCS 1A\",\n  \"item1\": {{shirt_id}},\n  \"size1\": \"XXXL\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "5. Create ticket (201)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// A new device id every run, so the collection can run again",
+              "pm.collectionVariables.set(\"device_id\", \"postman-\" + Date.now());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+              "const ticket = pm.response.json();",
+              "pm.test(\"Location header points to the new ticket\", () => {",
+              "    pm.expect(pm.response.headers.get(\"Location\")).to.eql(\"/api/v1/tickets/\" + ticket.id);",
+              "});",
+              "pm.test(\"New ticket is waiting with two items\", () => {",
+              "    pm.expect(ticket.status).to.eql(\"waiting\");",
+              "    pm.expect(ticket.items).to.have.lengthOf(2);",
+              "    pm.expect(ticket.position).to.be.a(\"number\");",
+              "});",
+              "// Save the id so the next requests use this ticket",
+              "pm.collectionVariables.set(\"ticket_id\", ticket.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Postman Student\",\n  \"section\": \"BSCS 1A\",\n  \"item1\": {{shirt_id}},\n  \"size1\": \"M\",\n  \"item2\": {{pants_id}},\n  \"size2\": \"L\",\n  \"device_id\": \"{{device_id}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "6. Create again from the same device (409)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+              "pm.test(\"Error has title and status\", () => {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.title).to.be.a(\"string\");",
+              "    pm.expect(body.status).to.eql(pm.response.code);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Postman Student\",\n  \"section\": \"BSCS 1A\",\n  \"item1\": {{shirt_id}},\n  \"size1\": \"M\",\n  \"item2\": {{pants_id}},\n  \"size2\": \"L\",\n  \"device_id\": \"{{device_id}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "7. List waiting tickets (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test(\"Has data, total, limit and offset\", () => {",
+              "    pm.expect(body.data).to.be.an(\"array\");",
+              "    pm.expect(body.total).to.be.at.least(1);",
+              "    pm.expect(body.limit).to.eql(20);",
+              "    pm.expect(body.offset).to.eql(0);",
+              "});",
+              "pm.test(\"Our ticket is in the list\", () => {",
+              "    const ids = body.data.map(t => t.id);",
+              "    pm.expect(ids).to.include(Number(pm.collectionVariables.get(\"ticket_id\")));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets?status=waiting&limit=20&offset=0",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets"
+          ],
+          "query": [
+            {
+              "key": "status",
+              "value": "waiting"
+            },
+            {
+              "key": "limit",
+              "value": "20"
+            },
+            {
+              "key": "offset",
+              "value": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "8. List tickets, unknown status (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+              "pm.test(\"Error has title and status\", () => {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.title).to.be.a(\"string\");",
+              "    pm.expect(body.status).to.eql(pm.response.code);",
+              "});",
+              "pm.test(\"Says status and limit are wrong\", () => {",
+              "    const errors = pm.response.json().errors;",
+              "    pm.expect(errors).to.have.property(\"status\");",
+              "    pm.expect(errors).to.have.property(\"limit\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets?status=banana&limit=500",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets"
+          ],
+          "query": [
+            {
+              "key": "status",
+              "value": "banana"
+            },
+            {
+              "key": "limit",
+              "value": "500"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "9. Get one ticket (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+              "const ticket = pm.response.json();",
+              "pm.test(\"Same ticket, with position in line\", () => {",
+              "    pm.expect(ticket.id).to.eql(Number(pm.collectionVariables.get(\"ticket_id\")));",
+              "    pm.expect(ticket.position).to.be.at.least(1);",
+              "    pm.expect(ticket.in_line).to.be.at.least(ticket.position);",
+              "});",
+              "pm.test(\"Does not show session_id\", () => pm.expect(ticket).to.not.have.property(\"session_id\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets/{{ticket_id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets",
+            "{{ticket_id}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "10. Get a missing ticket (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+              "pm.test(\"Error has title and status\", () => {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.title).to.be.a(\"string\");",
+              "    pm.expect(body.status).to.eql(pm.response.code);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets/999999",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets",
+            "999999"
+          ]
+        }
+      }
+    },
+    {
+      "name": "11. List the ticket's items (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Two item lines\", () => pm.expect(pm.response.json().data).to.have.lengthOf(2));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets/{{ticket_id}}/items",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets",
+            "{{ticket_id}}",
+            "items"
+          ]
+        }
+      }
+    },
+    {
+      "name": "12. Correct a size (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Size is now XL\", () => pm.expect(pm.response.json().size).to.eql(\"XL\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets/{{ticket_id}}/items/1",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets",
+            "{{ticket_id}}",
+            "items",
+            "1"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"size\": \"XL\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "13. Correct a size, invalid size (422)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 422\", () => pm.response.to.have.status(422));",
+              "pm.test(\"Error has title and status\", () => {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.title).to.be.a(\"string\");",
+              "    pm.expect(body.status).to.eql(pm.response.code);",
+              "});",
+              "pm.test(\"Says size is wrong\", () => pm.expect(pm.response.json().errors).to.have.property(\"size\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets/{{ticket_id}}/items/1",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets",
+            "{{ticket_id}}",
+            "items",
+            "1"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"size\": \"XXL\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "14. Serve a ticket that was not called (409)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+              "pm.test(\"Error has title and status\", () => {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.title).to.be.a(\"string\");",
+              "    pm.expect(body.status).to.eql(pm.response.code);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets/{{ticket_id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets",
+            "{{ticket_id}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"served\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "15. Change to an unknown status (422)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 422\", () => pm.response.to.have.status(422));",
+              "pm.test(\"Error has title and status\", () => {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.title).to.be.a(\"string\");",
+              "    pm.expect(body.status).to.eql(pm.response.code);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets/{{ticket_id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets",
+            "{{ticket_id}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"banana\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "16. Call next for PE shirt (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+              "const ticket = pm.response.json();",
+              "pm.test(\"Our ticket was called\", () => {",
+              "    pm.expect(ticket.id).to.eql(Number(pm.collectionVariables.get(\"ticket_id\")));",
+              "    pm.expect(ticket.status).to.eql(\"called\");",
+              "    pm.expect(ticket.called_at).to.be.a(\"string\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/items/{{shirt_id}}/call-next",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "items",
+            "{{shirt_id}}",
+            "call-next"
+          ]
+        }
+      }
+    },
+    {
+      "name": "17. Call next when no one is waiting (409)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+              "pm.test(\"Error has title and status\", () => {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.title).to.be.a(\"string\");",
+              "    pm.expect(body.status).to.eql(pm.response.code);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/items/{{shirt_id}}/call-next",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "items",
+            "{{shirt_id}}",
+            "call-next"
+          ]
+        }
+      }
+    },
+    {
+      "name": "18. Serve the called ticket (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Status is served\", () => pm.expect(pm.response.json().status).to.eql(\"served\"));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets/{{ticket_id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets",
+            "{{ticket_id}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"served\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "19. Correct a size on a served ticket (409)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+              "pm.test(\"Error has title and status\", () => {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.title).to.be.a(\"string\");",
+              "    pm.expect(body.status).to.eql(pm.response.code);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets/{{ticket_id}}/items/1",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets",
+            "{{ticket_id}}",
+            "items",
+            "1"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"size\": \"M\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "20. Delete the ticket (204)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets/{{ticket_id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets",
+            "{{ticket_id}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "21. Delete it again (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+              "pm.test(\"Error has title and status\", () => {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.title).to.be.a(\"string\");",
+              "    pm.expect(body.status).to.eql(pm.response.code);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets/{{ticket_id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets",
+            "{{ticket_id}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "22. Get the deleted ticket (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+              "pm.test(\"Error has title and status\", () => {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.title).to.be.a(\"string\");",
+              "    pm.expect(body.status).to.eql(pm.response.code);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets/{{ticket_id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets",
+            "{{ticket_id}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "23. Change a missing ticket (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+              "pm.test(\"Error has title and status\", () => {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.title).to.be.a(\"string\");",
+              "    pm.expect(body.status).to.eql(pm.response.code);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets/999999",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets",
+            "999999"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"called\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "24. Call next for a missing item (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+              "pm.test(\"Error has title and status\", () => {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.title).to.be.a(\"string\");",
+              "    pm.expect(body.status).to.eql(pm.response.code);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/items/999999/call-next",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "items",
+            "999999",
+            "call-next"
+          ]
+        }
+      }
+    },
+    {
+      "name": "25. List items of a missing ticket (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+              "pm.test(\"Error has title and status\", () => {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body.title).to.be.a(\"string\");",
+              "    pm.expect(body.status).to.eql(pm.response.code);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/tickets/999999/items",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets",
+            "999999",
+            "items"
+          ]
+        }
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:5000"
+    },
+    {
+      "key": "shirt_id",
+      "value": ""
+    },
+    {
+      "key": "pants_id",
+      "value": ""
+    },
+    {
+      "key": "ticket_id",
+      "value": ""
+    },
+    {
+      "key": "device_id",
+      "value": ""
+    }
+  ]
+}

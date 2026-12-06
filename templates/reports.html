@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Reports · UniformQ{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-3">Reports</h1>
+
+<a class="btn btn-outline-primary mb-4" href="{{ url_for('staff_dashboard') }}">Back to dashboard</a>
+
+<h2 class="h5">Sizes to prepare</h2>
+<p class="text-body-secondary">Items and sizes for students who are waiting or called, so the stock is ready before they reach the counter.</p>
+{% if sizes %}
+<div class="table-responsive mb-4">
+  <table class="table table-striped align-middle">
+    <caption>Items and sizes needed by students who are waiting or called</caption>
+    <thead>
+      <tr><th scope="col">Item</th><th scope="col">Size</th><th scope="col">Students</th></tr>
+    </thead>
+    <tbody>
+      {% for s in sizes %}
+      <tr><td>{{ s.item_name }}</td><td>{{ s.size }}</td><td>{{ s.students }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+  <div class="alert alert-secondary mb-4">No one is waiting, so there are no sizes to prepare.</div>
+{% endif %}
+
+<h2 class="h5">Today by item</h2>
+<div class="table-responsive mb-4">
+  <table class="table table-striped align-middle">
+    <caption>Tickets that joined today for each item, and the average wait before being called</caption>
+    <thead>
+      <tr><th scope="col">Item</th><th scope="col">Tickets today</th><th scope="col">Average wait</th></tr>
+    </thead>
+    <tbody>
+      {% for i in by_item %}
+      <tr>
+        <td>{{ i.name }}</td>
+        <td>{{ i.tickets }}</td>
+        <td>{% if i.avg_wait_minutes is not none %}{{ i.avg_wait_minutes }} min{% else %}-{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<h2 class="h5">Last 7 days</h2>
+{% if daily %}
+<div class="table-responsive">
+  <table class="table table-striped align-middle">
+    <caption>Tickets per day for the last 7 days, by what happened to them</caption>
+    <thead>
+      <tr><th scope="col">Day</th><th scope="col">Joined</th><th scope="col">Served</th>
+          <th scope="col">No-show</th><th scope="col">Left</th><th scope="col">Served %</th></tr>
+    </thead>
+    <tbody>
+      {% for d in daily %}
+      <tr>
+        <td>{{ d.day.strftime("%b %d") }}</td>
+        <td>{{ d.joined }}</td>
+        <td>{{ d.served }}</td>
+        <td>{{ d.no_show }}</td>
+        <td>{{ d.left_queue }}</td>
+        <td>{% if d.served_percent is not none %}{{ d.served_percent }}%{% else %}-{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+  <div class="alert alert-secondary">No tickets in the last 7 days yet.</div>
+{% endif %}
+{% endblock %}

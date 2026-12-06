@@ -5,6 +5,7 @@
 <h1 class="h3 mb-3">Staff dashboard</h1>
 
 <a class="btn btn-outline-primary mb-3" href="{{ url_for('items_list') }}">Manage items</a>
+<a class="btn btn-outline-primary mb-3 ms-2" href="{{ url_for('reports') }}">Reports</a>
 
 <div class="row g-3 align-items-end mb-3">
   <div class="col-12 col-md-6">
@@ -35,6 +36,21 @@
         </span>
       </button>
     </form>
+
+    {% if not selected %}
+    <!-- One button per item, for when a table only hands out one item -->
+    <div class="d-flex flex-wrap gap-2 mt-2">
+      {% for s in services if s.active %}
+      <form method="post" action="{{ url_for('call_next') }}">
+        <input type="hidden" name="service_id" value="{{ s.id }}">
+        <button type="submit" class="btn btn-outline-primary"
+                {% if counts[s.id] == 0 %}disabled{% endif %}>
+          Call next for {{ s.name }} ({{ counts[s.id] }})
+        </button>
+      </form>
+      {% endfor %}
+    </div>
+    {% endif %}
   </div>
 </div>
 
@@ -76,7 +92,10 @@
         <td>{{ r.item2 }}</td>
         <td>{{ r.size2 }}</td>
         <td>{{ r.joined_at|local }}</td>
-        <td><span class="badge {{ r.badge_class }}">{{ r.status_label }}</span></td>
+        <td>
+          <span class="badge {{ r.badge_class }}">{{ r.status_label }}</span>
+          {% if r.waiting_long %}<span class="badge text-bg-danger">Waiting long</span>{% endif %}
+        </td>
                 <td class="text-nowrap">
           <form method="post" class="d-inline"
                 action="{{ url_for('staff_action', ticket_id=r.number, action='serve') }}">

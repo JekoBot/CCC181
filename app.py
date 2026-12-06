@@ -1,4 +1,4 @@
-"""CCC181 Week 2: a "Hello, Flask" starter app.
+"""UniformQ: a queue for claiming PE uniforms at the Langkit University Shop.
 
 Run it with:
     flask --app app run --debug
@@ -12,19 +12,24 @@ from flask import Flask, abort, flash, redirect, render_template, request, sessi
 from flask_migrate import Migrate
 from sqlalchemy.exc import IntegrityError
 from datetime import timedelta, timezone
-from sqlalchemy import func, update
+from sqlalchemy import func, text
 
+import queries
+from api import api
 from models import Item, Ticket, TicketItem, db
+from queries import change_status  # moved to queries.py so the API can use it too
+from validation import SIZES, validate_ticket
 
 load_dotenv()
 
 app = Flask(__name__)
-app.secret_key = "dev-only-change-me"
+app.secret_key = os.environ["SECRET_KEY"]  # signs the session cookie; set it in .env
 app.config["SQLALCHEMY_DATABASE_URI"] = os.environ["DATABASE_URL"]
 app.config["SQLALCHEMY_ECHO"] = os.environ.get("SQLALCHEMY_ECHO") == "1"
 
 db.init_app(app)
 migrate = Migrate(app, db)
+app.register_blueprint(api)  # the JSON API under /api/v1 (api.py)
 
 PH_TIME = timezone(timedelta(hours=8)) 
 
@@ -44,7 +49,67 @@ def seed():
     print("Items are ready.")
 
 
-SIZES = ["XS", "S", "M", "L", "XL", "2XL"]
+# Week 6: lots of fake tickets to measure the indexes with EXPLAIN ANALYZE.
+# 200,000 tickets over the last 90 days. Almost all are finished (served, no-show
+# or left). The newest 300 are still waiting, like a real claiming day.
+# Every ticket gets item 1, and every third ticket also gets item 2.
+BULK_TICKETS_SQL = text("""
+    INSERT INTO tickets (name, section, status, joined_at, session_id, called_at)
+    SELECT 'Test student ' || g,
+           'BSCS ' || (1 + g % 4) || chr(65 + g % 3),
+           status,
+           joined_at,
+           'bulk-' || g,
+           CASE WHEN status IN ('served', 'no-show')
+                THEN joined_at + (g % 40) * interval '1 minute' END
+    FROM (
+        SELECT g,
+               now() - interval '90 days' + g * (interval '90 days' / 200000) AS joined_at,
+               CASE WHEN g > 199700 THEN 'waiting'
+                    WHEN g % 10 = 0 THEN 'left'
+                    WHEN g % 15 = 0 THEN 'no-show'
+                    ELSE 'served' END AS status
+        FROM generate_series(1, 200000) AS g
+    ) AS fake
+""")
+
+BULK_ITEMS_SQL = text("""
+    INSERT INTO ticket_items (ticket_id, item_id, size, position)
+    SELECT t.id,
+           CASE WHEN t.id % 2 = 0 THEN :first_item ELSE :second_item END,
+           (ARRAY['XS', 'S', 'M', 'L', 'XL', '2XL'])[1 + t.id % 6],
+           1
+    FROM tickets t
+    WHERE t.session_id LIKE 'bulk-%'
+    UNION ALL
+    SELECT t.id,
+           CASE WHEN t.id % 2 = 0 THEN :second_item ELSE :first_item END,
+           (ARRAY['XS', 'S', 'M', 'L', 'XL', '2XL'])[1 + (t.id + 2) % 6],
+           2
+    FROM tickets t
+    WHERE t.session_id LIKE 'bulk-%' AND t.id % 3 = 0
+""")
+
+
+@app.cli.command("seed-bulk")
+def seed_bulk():
+    """Add 200,000 fake tickets for testing indexes. Development database only."""
+    if "localhost" not in os.environ["DATABASE_URL"]:
+        print("Stopped: this only runs on the local development database.")
+        return
+    # The first two items from seed (PE shirt and PE pants), so other items stay unused
+    items = db.session.scalars(db.select(Item).order_by(Item.id).limit(2)).all()
+    if len(items) < 2:
+        print("Stopped: run flask --app app seed first, so there are at least two items.")
+        return
+    print("Adding 200,000 tickets. This takes a little while...")
+    db.session.execute(BULK_TICKETS_SQL)
+    db.session.execute(BULK_ITEMS_SQL, {"first_item": items[0].id, "second_item": items[1].id})
+    db.session.commit()
+    db.session.execute(text("ANALYZE"))  # update the statistics the planner uses
+    db.session.commit()
+    print("Done. Reset with: docker compose down -v")
+
 
 STATUS_LABELS = {"waiting": "Waiting", "called": "Called", "served": "Served",
                  "no-show": "No-show", "left": "Left the queue"}
@@ -61,17 +126,6 @@ def all_items():
     return db.session.scalars(db.select(Item).order_by(Item.name)).all()
 
 
-def change_status(ticket_id, expected, new_status):
-    """Update a ticket only if it still has an expected status. True if it changed."""
-    values = {"status": new_status}
-    if new_status == "called":
-        values["called_at"] = func.now()
-    result = db.session.execute(
-        update(Ticket).where(Ticket.id == ticket_id, Ticket.status.in_(expected)).values(**values))
-    db.session.commit()
-    return result.rowcount == 1
-
-
 def active_ticket():
     """The ticket this browser joined with, if it is still waiting or called."""
     token = session.get("session_id")
@@ -82,26 +136,21 @@ def active_ticket():
                                 Ticket.status.in_(["waiting", "called"])))
 
 
-def people_ahead(t):
-    """Waiting tickets with a smaller id. The id is unique and always in join order."""
-    stmt = (db.select(func.count()).select_from(Ticket)
-            .where(Ticket.status == "waiting", Ticket.id < t.id))
-    return db.session.scalar(stmt)
-
-
-
 GO_TO_VENUE_AHEAD = 5  # tell students to head to the venue when fewer than this many are ahead
 
 
-def should_go_to_venue(t, ahead):
-    return t.status in ("waiting", "called") and ahead < GO_TO_VENUE_AHEAD
+def should_go_to_venue(t, position):
+    if t.status == "called":
+        return True
+    ahead = position - 1 if position else 0
+    return t.status == "waiting" and ahead < GO_TO_VENUE_AHEAD
 
 
-def position_text(t, ahead):
+def position_text(t, position, in_line):
     if t.status == "waiting":
-        if ahead == 0:
+        if position == 1:
             return "You're next!"
-        return "1 person ahead of you" if ahead == 1 else f"{ahead} people ahead of you"
+        return f"You are number {position} of {in_line}"
     if t.status == "called":
         return "It's your turn. Please come to the counter now."
     if t.status == "served":
@@ -139,25 +188,8 @@ def join():
     size2 = form.get("size2", "")
     valid_items = {i.id for i in active_items()}
 
-    errors = {}
-    if not name or len(name) > 80:
-        errors["name"] = "Enter your name (up to 80 characters)."
-    if not section or len(section) > 30:
-        errors["section"] = "Enter your class section (up to 30 characters)."
-    if item1 not in valid_items:
-        errors["item1"] = "Choose an item."
-    if size1 not in SIZES:
-        errors["size1"] = "Choose a size."
-
-    # Item 2 is optional, but if either field is filled in, both must be valid.
-    if item2 is not None or size2:
-        if item2 not in valid_items:
-            errors["item2"] = "Choose an item, or clear the size."
-        elif item2 == item1:
-            errors["item2"] = "Choose a different item from Item 1."
-        if size2 not in SIZES:
-            errors["size2"] = "Choose a size."
-
+    # The same rules as the API, in validation.py
+    errors = validate_ticket(name, section, item1, size1, item2, size2, valid_items)
     if errors:
         flash("Please fix the highlighted fields.", "danger")
         return render_template("join.html", services=active_items(), sizes=SIZES,
@@ -190,13 +222,13 @@ def join():
 @app.get("/queue/<int:ticket_id>")
 def ticket(ticket_id):
     t = db.get_or_404(Ticket, ticket_id)
-    ahead = people_ahead(t)
+    position, in_line = queries.queue_position(t.id)
     items = [{"name": ti.item.name, "size": ti.size} for ti in t.items]
     return render_template("ticket.html", ticket=t, items=items,
                            status_label=STATUS_LABELS[t.status],
                            badge_class=STATUS_BADGES[t.status],
-                           position_text=position_text(t, ahead),
-                           go_to_venue=should_go_to_venue(t, ahead))
+                           position_text=position_text(t, position, in_line),
+                           go_to_venue=should_go_to_venue(t, position))
                            
 
 
@@ -215,14 +247,15 @@ def leave_queue(ticket_id):
 @app.get("/queue/<int:ticket_id>/status.json")
 def ticket_status(ticket_id):
     t = db.get_or_404(Ticket, ticket_id)
-    ahead = people_ahead(t)
+    position, in_line = queries.queue_position(t.id)
     return {
         "status": t.status,
         "status_label": STATUS_LABELS[t.status],
         "badge_class": STATUS_BADGES[t.status],
-        "position_text": position_text(t, ahead),
-        "ahead": ahead,
-        "go_to_venue": should_go_to_venue(t, ahead),
+        "position_text": position_text(t, position, in_line),
+        "position": position,  # None when the ticket is not waiting
+        "in_line": in_line,
+        "go_to_venue": should_go_to_venue(t, position),
         "active": t.status in ("waiting", "called"),
     }
 
@@ -230,54 +263,53 @@ def ticket_status(ticket_id):
 @app.get("/staff")
 def staff_dashboard():
     item_id = request.args.get("service_id", type=int)
-    stmt = (db.select(Ticket)
-            .where(Ticket.status.in_(["waiting", "called"]))
-            .order_by(Ticket.joined_at, Ticket.id))
-    if item_id:
-        stmt = stmt.where(Ticket.items.any(TicketItem.item_id == item_id))
 
+    # One query for the whole queue. A ticket with two items comes back as two rows,
+    # so item 2 is added to the row that item 1 started.
     rows = []
-    for t in db.session.scalars(stmt).all():
-        first = t.items[0]
-        second = t.items[1] if len(t.items) > 1 else None
-        rows.append({
-            "number": t.id, "name": t.name, "section": t.section,
-            "item1": first.item.name, "size1": first.size,
-            "item2": second.item.name if second else "-",
-            "size2": second.size if second else "-",
-            "joined_at": t.joined_at,
-            "status": t.status,
-            "status_label": STATUS_LABELS[t.status],
-            "badge_class": STATUS_BADGES[t.status],
-        })
+    for r in queries.waiting_list(item_id):
+        if r["position"] == 1:
+            rows.append({
+                "number": r["id"], "name": r["name"], "section": r["section"],
+                "item1": r["item_name"], "size1": r["size"],
+                "item2": "-", "size2": "-",
+                "joined_at": r["joined_at"],
+                "status": r["status"],
+                "status_label": STATUS_LABELS[r["status"]],
+                "badge_class": STATUS_BADGES[r["status"]],
+                "waiting_long": r["waiting_long"],
+            })
+        else:
+            rows[-1]["item2"] = r["item_name"]
+            rows[-1]["size2"] = r["size"]
 
     waiting_count = sum(1 for r in rows if r["status"] == "waiting")
     now_serving = [r for r in rows if r["status"] == "called"]
     items = all_items()
-    # ★ How many students are waiting for each item
-    counts = {i.id: db.session.scalar(
-                  db.select(func.count(Ticket.id))
-                  .where(Ticket.status == "waiting",
-                         Ticket.items.any(TicketItem.item_id == i.id)))
-              for i in items}
+    # ★ How many students are waiting for each item (0 if nobody)
+    counts = {i.id: 0 for i in items}
+    for r in queries.waiting_counts():
+        counts[r["item_id"]] = r["waiting"]
     return render_template("staff.html", rows=rows, services=items, selected=item_id,
                            waiting_count=waiting_count, now_serving=now_serving, counts=counts)
 
 
+@app.get("/staff/reports")
+def reports():
+    return render_template("reports.html",
+                           daily=queries.daily_summary(),
+                           by_item=queries.today_by_item(),
+                           sizes=queries.sizes_to_prepare())
+
+
 @app.post("/staff/call-next")
 def call_next():
-    item_id = request.form.get("service_id", type=int)
-    stmt = (db.select(Ticket).where(Ticket.status == "waiting")
-            .order_by(Ticket.joined_at, Ticket.id).limit(1))
-    if item_id:
-        stmt = stmt.where(Ticket.items.any(TicketItem.item_id == item_id))
-    nxt = db.session.scalar(stmt)
+    item_id = request.form.get("service_id", type=int)  # empty means any item
+    nxt = queries.call_next(item_id)  # locks the row, so two staff never call the same student
     if nxt is None:
         flash("No one is waiting.", "warning")
-    elif change_status(nxt.id, ("waiting",), "called"):
-        flash(f"Queue number #{nxt.id} ({nxt.name}) called.", "info")
     else:
-        flash("That ticket just changed. Please try again.", "warning")
+        flash(f"Queue number #{nxt.id} ({nxt.name}) called.", "info")
     return redirect(url_for("staff_dashboard", service_id=item_id))
 
 
